@@ -1,9 +1,6 @@
 setwd("C:/Users/taylo/Desktop/TF Project Master Doucments") 
 
-metadata = read.csv("C:/Users/taylo/Desktop/TF Project Master Doucments/Metadata_FullPlate_Jan2026.csv")
-
-### 1. Extract quadrant from SampleName
-metadata$Quadrant <- sub(".*-([A-D])_.*", "\\1", metadata$SampleName)
+metadata = read.csv("C:/Users/taylo/Desktop/TF Project Master Doucments/metadata_updated_June2026.csv")
 
 ### 2. Build metadata lookup
 meta_lookup <- metadata[, c("Assay.Plate", "Array.Well", "SampleID", "SampleName", "Quadrant")]
@@ -100,52 +97,180 @@ Z_NTS2_NTS2_1 <- reorder_pairs(Z_NTS2_NTS2_1)
 Z_NTS3_NTS3_1 <- reorder_pairs(Z_NTS3_NTS3_1)
 Z_NTS4_NTS4_1 <- reorder_pairs(Z_NTS4_NTS4_1)
 
-cutoff <- log10(2)
-
 dataset <- list(
   Z_NTS2_NTS2_1, 
   Z_NTS3_NTS3_1, 
   Z_NTS4_NTS4_1
 )
 
-upregulated <- lapply(dataset, function(x) {
-  apply(x, 2, function(col) {
-    rownames(x)[col >= cutoff]
+### Need to Comobine the Replicates 
+combine_replicates <- function(df) {
+
+  # Remove ".1" to identify replicate groups
+  clean_names <- sub("\\.1$", "", colnames(df))
+  groups <- split(seq_along(clean_names), clean_names)
+
+  combined <- lapply(groups, function(cols) {
+
+    # Only one replicate
+    if (length(cols) == 1) {
+      return(df[, cols, drop = FALSE])
+    }
+
+    # Two replicates
+    x <- df[, cols[1], drop = FALSE]
+    y <- df[, cols[2], drop = FALSE]
+
+    colnames(x) <- clean_names[cols[1]]
+    colnames(y) <- clean_names[cols[2]]
+
+    # Merge by gene IDs (row names)
+    merged <- merge(
+      data.frame(Gene = rownames(x), x, check.names = FALSE),
+      data.frame(Gene = rownames(y), y, check.names = FALSE),
+      by = "Gene",
+      all = TRUE
+    )
+
+    rownames(merged) <- merged$Gene
+    merged$Gene <- NULL
+
+    # Average, ignoring missing values
+    avg <- rowMeans(merged, na.rm = TRUE)
+
+    data.frame(avg, row.names = rownames(merged),
+               check.names = FALSE)
   })
-})
 
-n_targets_list <- lapply(seq_along(upregulated), function(i) {
-  data.frame(
-    Sample = names(upregulated[[i]]),
-    N = sapply(upregulated[[i]], length)
-  )
-})
+  result <- do.call(cbind, combined)
+  colnames(result) <- names(groups)
 
+  result
+}
+
+# Apply to every dataframe in the list
+dataset_avg <- lapply(dataset, combine_replicates)
+
+library(dplyr)
+library(tidyr)
 library(ggplot2)
 
-p1 <- ggplot(n_targets_list[[1]], aes(x = Sample, y = N)) +
-  geom_bar(stat = "identity", fill = "steelblue") +
-  theme_bw() +
-  theme(axis.text.x = element_text(angle = 90, hjust = 1)) +
-  ggtitle("NTS2-NTS2-1")
+cutoff <- log10(2)   # or log10(4)
 
-p2 <- ggplot(n_targets_list[[2]], aes(x = Sample, y = N)) +
-  geom_bar(stat = "identity", fill = "orange") +
-  theme_bw() +
-  theme(axis.text.x = element_text(angle = 90, hjust = 1)) +
-  ggtitle("NTS3-NTS3-1")
+names(dataset_avg) <- c("NTS2", "NTS3", "NTS4")
 
-p3 <- ggplot(n_targets_list[[3]], aes(x = Sample, y = N)) +
-  geom_bar(stat = "identity", fill = "pink") +
-  theme_bw() +
-  theme(axis.text.x = element_text(angle = 90, hjust = 1)) +
-  ggtitle("NTS4-NTS4-1")
+dataset_filtered <- lapply(dataset_avg, function(df) {
+  df[rowSums(abs(df) >= cutoff, na.rm = TRUE) > 0, , drop = FALSE]
+})
 
 
-ggsave("NTS2_NTS2_1_upregulated.pdf", p1, width = 44, height = 12)
-ggsave("NTS3_NTS3_1_upregulated.pdf", p2, width = 44, height = 12)
-ggsave("NTS4_NTS4_1_upregulated.pdf", p3, width = 44, height = 12)
+counts <- lapply(seq_along(dataset_filtered), function(i){
 
+  df <- dataset_filtered[[i]]
+
+  data.frame(
+    TF = colnames(df),
+    Plate = names(dataset_filtered)[i],
+    Up = colSums(df >= cutoff),
+    Down = colSums(df <= -cutoff)
+  )
+
+}) |> bind_rows()
+
+plot_df <- counts |>
+  pivot_longer(c(Up, Down),
+               names_to="Direction",
+               values_to="Genes")
+
+## order by total regulated genes
+order <- counts |>
+  mutate(Total = Up + Down) |>
+  arrange(desc(Total)) |>
+  pull(TF)
+
+plot_df$TF <- factor(plot_df$TF, levels = order)
+
+svg(
+  "Regulation_492TFs_July2026.svg",
+  width = 30,
+  height = 15
+)
+
+ggplot(plot_df,
+       aes(x = TF, y = Genes, fill = Direction)) +
+  geom_col(width = 0.8) +
+  scale_fill_manual(
+    values = c(
+      "Up" = "#D73027",     # classic red
+      "Down" = "#4575B4"    # classic blue
+    )
+  ) +
+  labs(
+    x = "Transcription Factor",
+    y = "Number of genes",
+    fill = ""
+  ) +
+  theme_classic() +
+  theme(
+    axis.text.x = element_text(
+      angle = 90,
+      hjust = 1,
+      vjust = 0.5,
+      size = 12
+    ),
+    axis.text.y = element_text(
+      size = 12
+    ),
+    axis.title.x = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    axis.title.y = element_text(
+      size = 16,
+      face = "bold"
+    ),
+    legend.text = element_text(
+      size = 13
+    ),
+    legend.title = element_text(
+      size = 14
+    ),
+    plot.title = element_text(
+      size = 18,
+      face = "bold",
+      hjust = 0.5
+    )
+  )
+
+dev.off()
+
+## Getting Averages 
+
+avg_regulation <- counts %>%
+  summarise(
+    avg_upregulated = mean(Up, na.rm = TRUE),
+    avg_downregulated = mean(Down, na.rm = TRUE)
+  )
+
+avg_regulation
+  avg_upregulated avg_downregulated
+1        82.13211          55.07927
+
+## Saving Filtered Dataframe for Downstream 
+# define cutoff
+cutoff <- log10(2)
+
+# filter
+dataset_filtered_log10FC2 <- lapply(dataset_avg, function(df) {
+  df[rowSums(abs(df) >= cutoff, na.rm = TRUE) > 0, , drop = FALSE]
+})
+
+# keep names
+names(dataset_filtered_log10FC2) <- names(dataset_avg)
+saveRDS(
+  dataset_filtered_log10FC2,
+  file = "dataset_filtered_log10FC2.rds"
+)
 
 library(grid)
 
