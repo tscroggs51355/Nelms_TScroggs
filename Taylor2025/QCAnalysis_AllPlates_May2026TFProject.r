@@ -202,3 +202,11 @@ write.csv(report_A2, "quadrant_avg_genes_report.csv", row.names = FALSE)
 ## Calculated Read/Gene Detected using that information 
 
 ## QC for all plates reported 
+
+
+find /scratch/tms51355/Taylor2025/NTS3_NTS3_1_Seq/Mapped_Data/SRA_upload -maxdepth 1 -type f -printf '%f\t%s\t%TY-%Tm-%Td %TH:%TM\n'
+
+{ echo 'Name,Size,Modified'; find /scratch/tms51355/Taylor2025/NTS3_NTS3_1_Seq/Mapped_Data/SRA_upload -maxdepth 1 -type f -printf '"%f",%s,%TY-%Tm-%Td %TH:%TM\n'; } > files.csv
+
+
+{ printf 'Name\tSize\tModified\n'; find . -maxdepth 1 -type f -name '*.fastq.gz' -printf '%f\t%s\t%TY-%Tm-%Td %TH:%TM\n' | sort; }
