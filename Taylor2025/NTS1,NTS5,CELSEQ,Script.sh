@@ -711,7 +711,7 @@ qc_df <- data.frame(
   row.names       = NULL
 )
 
-write.csv(qc_df, "QC_summary_NTS1_NTS1_3.csv", row.names = FALSE)
+write.csv(qc_df, "_summary_NTS1_NTS1_3.csv", row.names = FALSE)
 
 summary(colSums(A2[,grep("A", colnames(A2))]))
 summary(colSums(A2[,grep("B", colnames(A2))]))
